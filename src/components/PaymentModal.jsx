@@ -1,18 +1,23 @@
-import { useState } from 'react';
-import { Banknote, CheckCircle2, History, X } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { AlertTriangle, Banknote, CheckCircle2, History, X } from 'lucide-react';
 import { formatMoney, formatShortDate } from '../utils/formatters';
+import { generateId, projectBalance, validateAmount } from '../utils/ledger';
+import { useDialogA11y } from './useDialogA11y';
 
 export default function PaymentModal({ project, onClose, onSavePayment }) {
-  const paidTotal = (project?.payments || []).reduce(
-    (sum, p) => sum + (Number(p.amount) || 0),
-    0
-  );
-  const remaining = Math.max(0, (Number(project?.totalPrice) || 0) - paidTotal);
+  const { paid: paidTotal, remaining, overpaid } = projectBalance(project);
 
   const [amount, setAmount] = useState(
     remaining > 0 ? String(Math.round(remaining * 100) / 100) : ''
   );
   const [note, setNote] = useState('Transferencia / Yape');
+  const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  // Identidad de ESTA operación de abono: reenviar el mismo formulario no duplica;
+  // abrir el modal otra vez genera una operación nueva (dos abonos legítimos de igual monto).
+  const [opId] = useState(() => generateId('op'));
+  const amountRef = useRef(null);
+  const dialogRef = useDialogA11y(onClose, amountRef);
 
   if (!project) return null;
 
@@ -21,37 +26,52 @@ export default function PaymentModal({ project, onClose, onSavePayment }) {
       ratio === 1 ? remaining : Math.min(remaining, project.totalPrice * ratio);
     setAmount(String(Math.round(base * 100) / 100));
     setNote(ratio === 1 ? 'Saldo final (liquidación)' : 'Adelanto 50%');
+    setError('');
   };
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    const numeric = Number(amount);
-    if (!Number.isFinite(numeric) || numeric <= 0) return;
-    onSavePayment(project.id, numeric, note);
+    if (submitting) return;
+    const check = validateAmount(amount, { max: remaining, currency: project.currency });
+    if (!check.ok) {
+      setError(check.error);
+      return;
+    }
+    setSubmitting(true);
+    const result = onSavePayment(project.id, check.value, note, opId);
+    if (result?.status === 'error') {
+      setError(result.error);
+      setSubmitting(false);
+      return;
+    }
     onClose();
   };
 
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs"
-      role="dialog"
-      aria-modal="true"
       onClick={onClose}
     >
       <div
-        className="animate-modal-in w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="payment-modal-title"
+        aria-describedby="payment-modal-subtitle"
+        tabIndex={-1}
+        className="animate-modal-in max-h-[calc(100dvh-2rem)] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-5 py-4">
           <div className="flex items-center gap-2.5">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
-              <Banknote className="h-5 w-5" />
+              <Banknote className="h-5 w-5" aria-hidden="true" />
             </div>
             <div>
-              <h3 className="font-display text-base font-bold text-[#0F172A]">
+              <h3 id="payment-modal-title" className="font-display text-base font-bold text-[#0F172A]">
                 Registrar Adelanto / Abono
               </h3>
-              <p className="text-xs text-slate-500">
+              <p id="payment-modal-subtitle" className="text-xs text-slate-600">
                 {project.title} · {project.clientName}
               </p>
             </div>
@@ -60,7 +80,7 @@ export default function PaymentModal({ project, onClose, onSavePayment }) {
             type="button"
             onClick={onClose}
             aria-label="Cerrar modal de pagos"
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700"
+            className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-200/70 hover:text-slate-700"
           >
             <X className="h-5 w-5" />
           </button>
@@ -70,27 +90,34 @@ export default function PaymentModal({ project, onClose, onSavePayment }) {
           {/* Financial Snapshot */}
           <div className="grid grid-cols-3 gap-2.5 text-center">
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-              <p className="text-[11px] font-medium text-slate-500">Precio total</p>
+              <p className="text-[11px] font-medium text-slate-600">Precio total</p>
               <p className="mt-0.5 text-sm font-bold text-[#0F172A]">
                 {formatMoney(project.totalPrice, project.currency)}
               </p>
             </div>
             <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3">
-              <p className="text-[11px] font-medium text-emerald-700">Cobrado</p>
+              <p className="text-[11px] font-medium text-emerald-800">Cobrado</p>
               <p className="mt-0.5 text-sm font-bold text-emerald-800">
                 {formatMoney(paidTotal, project.currency)}
               </p>
             </div>
             <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-3">
-              <p className="text-[11px] font-medium text-amber-700">Saldo pendiente</p>
+              <p className="text-[11px] font-medium text-amber-800">Saldo pendiente</p>
               <p className="mt-0.5 text-sm font-bold text-amber-900">
                 {formatMoney(remaining, project.currency)}
               </p>
             </div>
           </div>
 
+          {overpaid > 0 && (
+            <p className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-xs font-semibold text-red-800" role="status">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              Este pedido tiene un excedente cobrado de {formatMoney(overpaid, project.currency)} (registro anterior). Revísalo con el cliente.
+            </p>
+          )}
+
           {remaining > 0 ? (
-            <form onSubmit={handleSubmit} className="space-y-4">
+            <form onSubmit={handleSubmit} noValidate className="space-y-4">
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
@@ -109,25 +136,44 @@ export default function PaymentModal({ project, onClose, onSavePayment }) {
               </div>
 
               <div>
-                <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                <label htmlFor="payment-amount" className="mb-1.5 block text-xs font-semibold text-slate-700">
                   Monto recibido ({project.currency})
                 </label>
                 <input
+                  id="payment-amount"
+                  ref={amountRef}
                   type="number"
+                  inputMode="decimal"
                   step="0.01"
                   min="0.01"
+                  max={remaining}
                   required
                   value={amount}
-                  onChange={(e) => setAmount(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-semibold text-[#0F172A] focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/20"
+                  aria-invalid={error ? 'true' : 'false'}
+                  aria-describedby={error ? 'payment-amount-error' : 'payment-amount-hint'}
+                  onChange={(e) => {
+                    setAmount(e.target.value);
+                    setError('');
+                  }}
+                  className={`w-full rounded-xl border px-3.5 py-2.5 text-sm font-semibold text-[#0F172A] focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/20 ${error ? 'border-red-400' : 'border-slate-300'}`}
                 />
+                {error ? (
+                  <p id="payment-amount-error" role="alert" className="mt-1.5 text-xs font-semibold text-red-700">
+                    {error}
+                  </p>
+                ) : (
+                  <p id="payment-amount-hint" className="mt-1.5 text-[11px] text-slate-600">
+                    Máximo: {formatMoney(remaining, project.currency)} (saldo pendiente).
+                  </p>
+                )}
               </div>
 
               <div>
-                <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                <label htmlFor="payment-note" className="mb-1.5 block text-xs font-semibold text-slate-700">
                   Concepto / Medio de pago
                 </label>
                 <input
+                  id="payment-note"
                   type="text"
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
@@ -146,7 +192,8 @@ export default function PaymentModal({ project, onClose, onSavePayment }) {
                 </button>
                 <button
                   type="submit"
-                  className="rounded-xl bg-amber-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-amber-700"
+                  disabled={submitting}
+                  className="rounded-xl bg-amber-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   Guardar abono
                 </button>

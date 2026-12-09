@@ -22,6 +22,11 @@
     font-family: var(--font-display);
     letter-spacing: -0.02em;
   }
+
+  :where(a, button, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2px solid #D97706;
+    outline-offset: 2px;
+  }
 }
 
 /* Custom subtle scrollbars */

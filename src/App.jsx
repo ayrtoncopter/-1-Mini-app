@@ -1,4 +1,4 @@
-import { Hammer, Menu } from 'lucide-react';
+import { AlertTriangle, Hammer, Menu } from 'lucide-react';
 import BlueprintDetailModal from './components/BlueprintDetailModal';
 import Sidebar from './components/Sidebar';
 import ToastContainer from './components/ToastContainer';
@@ -16,6 +16,8 @@ function AppShell() {
     selectedBlueprint,
     setSelectedBlueprint,
     workshop,
+    storageIssue,
+    retryPersistence,
   } = useApp();
 
   const renderPage = () => {
@@ -67,6 +69,24 @@ function AppShell() {
       {/* Main Content Area */}
       <main className="lg:pl-64">
         <div className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+          {storageIssue && (
+            <div
+              role="alert"
+              className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-red-300 bg-red-50 px-4 py-3 text-xs font-semibold text-red-900 shadow-xs"
+            >
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-700" aria-hidden="true" />
+                <span>{storageIssue}</span>
+              </div>
+              <button
+                type="button"
+                onClick={retryPersistence}
+                className="rounded-xl bg-red-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-red-800"
+              >
+                Reintentar guardado
+              </button>
+            </div>
+          )}
           {renderPage()}
         </div>
       </main>

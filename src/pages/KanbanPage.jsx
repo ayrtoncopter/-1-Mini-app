@@ -11,6 +11,7 @@ import {
   User,
 } from 'lucide-react';
 import NewProjectModal from '../components/NewProjectModal';
+import MoneyByCurrency from '../components/MoneyByCurrency';
 import PaymentModal from '../components/PaymentModal';
 import { useApp } from '../context/AppContext';
 import { KANBAN_COLUMNS } from '../data/initialSeed';
@@ -19,6 +20,7 @@ import {
   formatShortDate,
   getDeliveryUrgency,
 } from '../utils/formatters';
+import { projectBalance } from '../utils/ledger';
 
 export default function KanbanPage() {
   const {
@@ -28,6 +30,7 @@ export default function KanbanPage() {
     addProjectPayment,
     createManualProject,
     deleteProject,
+    kpis,
   } = useApp();
 
   const [draggedId, setDraggedId] = useState(null);
@@ -38,13 +41,8 @@ export default function KanbanPage() {
   const paymentProject =
     projects.find((p) => p.id === paymentProjectId) || null;
 
-  const totalPending = projects.reduce((sum, p) => {
-    const paid = (p.payments || []).reduce(
-      (acc, pay) => acc + (Number(pay.amount) || 0),
-      0
-    );
-    return sum + Math.max(0, p.totalPrice - paid);
-  }, 0);
+  // Saldo por cobrar agrupado por moneda (sin sumar S/ con $).
+  const pendingByCurrency = kpis.pendingBalanceByCurrency;
 
   const handleDropOnColumn = (columnId) => {
     if (draggedId) {
@@ -79,9 +77,11 @@ export default function KanbanPage() {
             <p className="text-[11px] font-semibold text-amber-800">
               Saldo total por cobrar
             </p>
-            <p className="font-display text-base font-extrabold text-amber-950">
-              {formatMoney(totalPending, workshop.currency)}
-            </p>
+            <MoneyByCurrency
+              amounts={pendingByCurrency}
+              fallbackCurrency={workshop.currency}
+              className="font-display text-base font-extrabold text-amber-950"
+            />
           </div>
           <button
             id="btn-new-kanban-project"
@@ -142,11 +142,7 @@ export default function KanbanPage() {
                   </div>
                 ) : (
                   colProjects.map((project) => {
-                    const paid = (project.payments || []).reduce(
-                      (acc, pay) => acc + (Number(pay.amount) || 0),
-                      0
-                    );
-                    const remaining = Math.max(0, project.totalPrice - paid);
+                    const { paid, remaining, overpaid } = projectBalance(project);
                     const pct =
                       project.totalPrice > 0
                         ? Math.min(100, Math.round((paid / project.totalPrice) * 100))
@@ -185,7 +181,7 @@ export default function KanbanPage() {
                             onClick={() => deleteProject(project.id)}
                             title="Eliminar pedido"
                             aria-label="Eliminar pedido"
-                            className="shrink-0 rounded-md p-1 text-slate-300 transition-colors hover:bg-rose-50 hover:text-rose-600"
+                            className="shrink-0 rounded-md p-1 text-slate-500 transition-colors hover:bg-rose-50 hover:text-rose-600"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
@@ -252,12 +248,14 @@ export default function KanbanPage() {
                             </span>
                             <span
                               className={`whitespace-nowrap font-bold ${
-                                remaining > 0 ? 'text-amber-700' : 'text-emerald-700'
+                                remaining > 0 ? 'text-amber-800' : overpaid > 0 ? 'text-red-700' : 'text-emerald-700'
                               }`}
                             >
                               {remaining > 0
                                 ? `Saldo: ${formatMoney(remaining, project.currency)}`
-                                : 'Saldado'}
+                                : overpaid > 0
+                                  ? `Excedente: ${formatMoney(overpaid, project.currency)}`
+                                  : 'Saldado'}
                             </span>
                           </div>
                         </div>

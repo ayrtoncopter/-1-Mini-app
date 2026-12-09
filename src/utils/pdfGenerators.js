@@ -280,7 +280,9 @@ export async function generateBlueprintGuidePdf(blueprint, workshop) {
 
   let cursorY = 102;
   blueprint.assemblySteps.forEach((step) => {
-    const descLines = doc.splitTextToSize(step.detail, pageW - 46);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9.2);
+    const descLines = doc.splitTextToSize(step.detail, pageW - 53);
     const boxH = Math.max(24, 12 + descLines.length * 5);
 
     doc.setFillColor(248, 250, 252);
@@ -446,7 +448,7 @@ export async function generateClientQuotePdf(quote, totals, workshop) {
   doc.setTextColor(255, 255, 255);
   doc.setFontSize(17);
   doc.text(
-    formatMoney(totals.finalPrice, quote.currency),
+    formatMoney(totals.finalPriceRounded ?? totals.finalPrice, quote.currency),
     pageW - 90,
     totalY + 19.5
   );

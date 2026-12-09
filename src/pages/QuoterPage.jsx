@@ -3,6 +3,8 @@ import {
   Calculator,
   CheckCircle2,
   FileDown,
+  FolderOpen,
+  History,
   KanbanSquare,
   Layers,
   Loader2,
@@ -20,17 +22,22 @@ import {
   buildWhatsAppQuoteUrl,
   calculateBoardFeet,
   formatMoney,
+  formatShortDate,
 } from '../utils/formatters';
+import { isReopenable } from '../utils/ledger';
 import { generateClientQuotePdf } from '../utils/pdfGenerators';
+import { computeQuoteTotals } from '../utils/quoteMath';
 
 export default function QuoterPage() {
   const {
     workshop,
+    quotes,
     quoteDraft,
     setQuoteDraft,
     resetQuoteDraft,
     saveQuoteRecord,
     convertQuoteToProject,
+    reopenQuote,
     addToast,
   } = useApp();
 
@@ -40,85 +47,8 @@ export default function QuoterPage() {
     quoteDraft.mode === 'Melamina' || quoteDraft.mode === 'Mixto';
   const showWood = quoteDraft.mode === 'Madera' || quoteDraft.mode === 'Mixto';
 
-  // Live financial calculations
-  const totals = useMemo(() => {
-    // 1. Melamina
-    let melamineSubtotal = 0;
-    if (showMelamine) {
-      const m = quoteDraft.melamine;
-      const baseSheets = (Number(m.sheets) || 0) * (Number(m.pricePerSheet) || 0);
-      const baseEdge =
-        (Number(m.edgebandingMeters) || 0) * (Number(m.edgebandingPrice) || 0);
-      const baseCut =
-        (Number(m.cutServiceCount) || 0) * (Number(m.cutServicePrice) || 0);
-      const raw = baseSheets + baseEdge + baseCut;
-      const wasteFactor = 1 + (Math.max(0, Number(m.wastePercent) || 0) / 100);
-      melamineSubtotal = raw * wasteFactor;
-    }
-
-    // 2. Madera + Acabados
-    let totalBoardFeet = 0;
-    let woodLumberCost = 0;
-    let woodFinishingCost = 0;
-    if (showWood) {
-      totalBoardFeet = (quoteDraft.wood.rows || []).reduce(
-        (sum, row) =>
-          sum +
-          calculateBoardFeet(
-            row.thicknessIn,
-            row.widthIn,
-            row.lengthFt,
-            row.qty
-          ),
-        0
-      );
-      woodLumberCost =
-        totalBoardFeet * (Number(quoteDraft.wood.pricePerBoardFoot) || 0);
-      const fin = quoteDraft.wood.finishing || {};
-      woodFinishingCost =
-        (Number(fin.lacquer) || 0) +
-        (Number(fin.sealer) || 0) +
-        (Number(fin.sandpaper) || 0) +
-        (Number(fin.glue) || 0);
-    }
-    const woodSubtotal = woodLumberCost + woodFinishingCost;
-
-    // 3. Herrajes
-    const hardwareSubtotal = (quoteDraft.hardwareItems || []).reduce(
-      (sum, item) =>
-        sum + (Number(item.qty) || 0) * (Number(item.unitPrice) || 0),
-      0
-    );
-
-    // 4. Mano de obra + Flete/Instalación
-    const laborCost = Math.max(0, Number(quoteDraft.laborCost) || 0);
-    const deliveryCost = Math.max(0, Number(quoteDraft.deliveryCost) || 0);
-
-    const totalCost =
-      melamineSubtotal +
-      woodSubtotal +
-      hardwareSubtotal +
-      laborCost +
-      deliveryCost;
-
-    const marginPct = Math.max(0, Number(quoteDraft.marginPercent) || 0);
-    const netProfit = totalCost * (marginPct / 100);
-    const finalPrice = totalCost + netProfit;
-
-    return {
-      melamineSubtotal,
-      totalBoardFeet,
-      woodLumberCost,
-      woodFinishingCost,
-      woodSubtotal,
-      hardwareSubtotal,
-      laborCost,
-      deliveryCost,
-      totalCost,
-      netProfit,
-      finalPrice,
-    };
-  }, [quoteDraft, showMelamine, showWood]);
+  // Cálculo compartido con PDF y pruebas (src/utils/quoteMath.js)
+  const totals = useMemo(() => computeQuoteTotals(quoteDraft), [quoteDraft]);
 
   const updateField = (field, value) => {
     setQuoteDraft((prev) => ({ ...prev, [field]: value }));
@@ -245,7 +175,7 @@ export default function QuoterPage() {
       projectName: quoteDraft.projectName,
       materialMode: quoteDraft.mode,
       dimensions: quoteDraft.dimensions,
-      finalPriceFormatted: formatMoney(totals.finalPrice, quoteDraft.currency),
+      finalPriceFormatted: formatMoney(totals.finalPriceRounded, quoteDraft.currency),
       deliveryDate: quoteDraft.deliveryDate,
       notes: quoteDraft.notes,
     });
@@ -262,7 +192,7 @@ export default function QuoterPage() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 pb-20 xl:pb-0">
       {/* Header */}
       <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div>
@@ -279,7 +209,7 @@ export default function QuoterPage() {
           <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 shadow-2xs">
             <label
               htmlFor="quoter-currency"
-              className="text-xs font-semibold text-slate-500"
+              className="text-xs font-semibold text-slate-600"
             >
               Moneda:
             </label>
@@ -298,6 +228,7 @@ export default function QuoterPage() {
           </div>
 
           <button
+            id="btn-save-quote-record"
             type="button"
             onClick={() => saveQuoteRecord(quoteDraft, totals)}
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
@@ -635,7 +566,12 @@ export default function QuoterPage() {
               </div>
 
               {/* Board Feet Rows */}
-              <div className="overflow-x-auto">
+              <div
+                tabIndex={0}
+                role="region"
+                aria-label="Tabla de pies tablares"
+                className="overflow-x-auto"
+              >
                 <table className="w-full min-w-[540px] border-collapse text-left text-xs">
                   <thead>
                     <tr className="border-b border-slate-200 text-slate-500">
@@ -885,17 +821,21 @@ export default function QuoterPage() {
             </div>
           </section>
 
-          {/* 4. MANO DE OBRA, FLETE Y MARGEN */}
+          {/* 4. MANO DE OBRA, FLETE Y RECARGO */}
           <section className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs">
             <h2 className="mb-4 font-display text-base font-bold text-[#0F172A]">
-              Mano de Obra, Flete y Margen de Ganancia
+              Mano de Obra, Flete y Recargo sobre Costo
             </h2>
             <div className="grid gap-4 sm:grid-cols-3">
               <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                <label
+                  htmlFor="quoter-labor-cost"
+                  className="mb-1 block text-xs font-semibold text-slate-700"
+                >
                   Mano de obra ({quoteDraft.currency})
                 </label>
                 <input
+                  id="quoter-labor-cost"
                   type="number"
                   min="0"
                   step="10"
@@ -906,10 +846,14 @@ export default function QuoterPage() {
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                <label
+                  htmlFor="quoter-delivery-cost"
+                  className="mb-1 block text-xs font-semibold text-slate-700"
+                >
                   Flete / Instalación ({quoteDraft.currency})
                 </label>
                 <input
+                  id="quoter-delivery-cost"
                   type="number"
                   min="0"
                   step="10"
@@ -920,26 +864,37 @@ export default function QuoterPage() {
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-semibold text-amber-800">
-                  Margen de ganancia (%)
+                <label
+                  htmlFor="quoter-margin-percent"
+                  className="mb-1 block text-xs font-semibold text-amber-800"
+                >
+                  Recargo sobre costo (%)
                 </label>
                 <input
                   id="quoter-margin-percent"
                   type="number"
                   min="0"
                   max="200"
+                  aria-describedby="quoter-margin-hint"
                   value={quoteDraft.marginPercent}
                   onChange={(e) => updateField('marginPercent', e.target.value)}
                   className="w-full rounded-xl border border-amber-300 bg-amber-50/50 px-3.5 py-2.5 text-sm font-extrabold text-amber-900 focus:border-amber-500 focus:outline-none"
                 />
+                <p id="quoter-margin-hint" className="mt-1 text-[11px] text-slate-600">
+                  Precio = costo × (1 + %/100)
+                </p>
               </div>
             </div>
 
             <div className="mt-4">
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
+              <label
+                htmlFor="quoter-notes"
+                className="mb-1 block text-xs font-semibold text-slate-700"
+              >
                 Observaciones para el cliente (aparecen en PDF y WhatsApp)
               </label>
               <textarea
+                id="quoter-notes"
                 rows={2}
                 value={quoteDraft.notes}
                 onChange={(e) => updateField('notes', e.target.value)}
@@ -948,10 +903,81 @@ export default function QuoterPage() {
               />
             </div>
           </section>
+
+          {/* 5. COTIZACIONES GUARDADAS (recuperables + compatibilidad con resúmenes antiguos) */}
+          <section className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <History className="h-4 w-4 text-amber-600" aria-hidden="true" />
+                <h2 className="font-display text-base font-bold text-[#0F172A]">
+                  Cotizaciones guardadas ({quotes.length})
+                </h2>
+              </div>
+              <span className="text-[11px] text-slate-600">
+                El borrador activo se autoguarda en este navegador
+              </span>
+            </div>
+
+            {quotes.length === 0 ? (
+              <p className="text-xs text-slate-500">
+                Aún no hay cotizaciones guardadas. Usa &ldquo;Guardar registro&rdquo; para conservarla.
+              </p>
+            ) : (
+              <ul className="divide-y divide-slate-100">
+                {quotes.slice(0, 8).map((q) => {
+                  const canReopen = isReopenable(q);
+                  const isCurrent = Boolean(q.quoteId && q.quoteId === quoteDraft.quoteId);
+                  return (
+                    <li
+                      key={q.id}
+                      className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-mono font-bold text-slate-700">{q.code}</span>
+                          <span className="truncate font-semibold text-[#0F172A]">
+                            {q.projectName}
+                          </span>
+                          {isCurrent && (
+                            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                              En edición
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-slate-600">
+                          {q.clientName} · {q.mode} · {formatShortDate(q.createdAt)}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-2.5">
+                        <span className="whitespace-nowrap font-bold text-[#0F172A]">
+                          {formatMoney(q.finalPrice, q.currency)}
+                        </span>
+                        {canReopen ? (
+                          <button
+                            type="button"
+                            onClick={() => reopenQuote(q)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:border-amber-300 hover:bg-amber-50 hover:text-amber-800"
+                          >
+                            <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                            Reabrir
+                          </button>
+                        ) : (
+                          <span className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[10px] font-semibold text-slate-500">
+                            Solo resumen
+                          </span>
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
         </div>
 
         {/* STICKY FINANCIAL SUMMARY PANEL */}
-        <aside className="xl:col-span-4">
+        <aside id="quoter-summary-panel" className="xl:col-span-4">
           <div className="sticky top-6 space-y-4 rounded-2xl border border-slate-800 bg-[#0F172A] p-5 text-white shadow-xl">
             <div className="flex items-center justify-between border-b border-slate-800 pb-4">
               <div className="flex items-center gap-2.5">
@@ -1022,7 +1048,7 @@ export default function QuoterPage() {
               </div>
               <div className="flex items-center justify-between gap-3 text-sm">
                 <span className="text-emerald-400">
-                  Ganancia neta ({quoteDraft.marginPercent}%)
+                  Recargo sobre costo ({quoteDraft.marginPercent}%)
                 </span>
                 <span className="whitespace-nowrap font-bold text-emerald-400">
                   +{formatMoney(totals.netProfit, quoteDraft.currency)}
@@ -1036,7 +1062,7 @@ export default function QuoterPage() {
                   id="quoter-final-price"
                   className="mt-1 whitespace-nowrap font-display text-3xl font-extrabold text-white"
                 >
-                  {formatMoney(totals.finalPrice, quoteDraft.currency)}
+                  {formatMoney(totals.finalPriceRounded, quoteDraft.currency)}
                 </p>
               </div>
             </div>
@@ -1082,10 +1108,41 @@ export default function QuoterPage() {
             <p className="flex items-start gap-2 text-[11px] leading-relaxed text-slate-400">
               <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
               El PDF para el cliente muestra el logo de tu taller y oculta
-              automáticamente tu margen de ganancia y costos internos.
+              automáticamente tu recargo y costos internos.
             </p>
           </div>
         </aside>
+      </div>
+
+      {/* Barra móvil compacta: mantiene visibles precio final y acción siguiente sin scroll */}
+      <div
+        id="quoter-mobile-bar"
+        className="fixed inset-x-0 bottom-0 z-20 flex items-center justify-between gap-3 border-t border-slate-800 bg-[#0F172A]/95 px-4 py-2.5 text-white shadow-lg backdrop-blur-xs xl:hidden"
+      >
+        <div className="min-w-0">
+          <p className="text-[10px] font-semibold uppercase tracking-wider text-amber-400">
+            Precio final
+          </p>
+          <p className="truncate font-display text-lg font-extrabold leading-tight text-white">
+            {formatMoney(totals.finalPriceRounded, quoteDraft.currency)}
+          </p>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <a
+            href="#quoter-summary-panel"
+            className="rounded-xl border border-slate-600 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-800"
+          >
+            Resumen
+          </a>
+          <button
+            type="button"
+            onClick={handleConvertProject}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-amber-500"
+          >
+            <KanbanSquare className="h-3.5 w-3.5" aria-hidden="true" />
+            Convertir
+          </button>
+        </div>
       </div>
     </div>
   );

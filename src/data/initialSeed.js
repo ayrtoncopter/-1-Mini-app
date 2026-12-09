@@ -1,4 +1,5 @@
-import { getOffsetIsoDate } from '../utils/formatters';
+import { getOffsetIsoDate } from '../utils/formatters.js';
+import { generateId } from '../utils/ledger.js';
 
 export const DEFAULT_WORKSHOP_PROFILE = {
   name: 'Carpintería & Melamina Andina',
@@ -83,7 +84,7 @@ export const INITIAL_PROJECTS = [
     materialMode: 'Melamina',
     status: 'En Producción',
     currency: 'S/',
-    totalPrice: 3100,
+    totalPrice: 3098.25,
     deliveryDate: getOffsetIsoDate(3),
     notes: 'Melamina Blanco Mate + laterales Roble Natural. Tiradores negros 600 mm.',
     payments: [
@@ -99,7 +100,7 @@ export const INITIAL_PROJECTS = [
     materialMode: 'Madera',
     status: 'Listo para Entrega',
     currency: 'S/',
-    totalPrice: 2730,
+    totalPrice: 2732.4,
     deliveryDate: getOffsetIsoDate(1),
     notes: 'Acabado poliuretano mate. Verificar ingreso por ascensor de carga.',
     payments: [
@@ -116,7 +117,7 @@ export const INITIAL_PROJECTS = [
     materialMode: 'Mixto',
     status: 'Aprobado',
     currency: 'S/',
-    totalPrice: 1670,
+    totalPrice: 1669.8,
     deliveryDate: getOffsetIsoDate(8),
     notes: '2 pasacables negros, cajonera al lado izquierdo.',
     payments: [
@@ -145,6 +146,8 @@ export const INITIAL_PROJECTS = [
 export function createEmptyQuoteDraft(workshop) {
   const prices = workshop?.basePrices || DEFAULT_WORKSHOP_PROFILE.basePrices;
   return {
+    // Identidad estable de la cotización: guardar/convertir son idempotentes por este id.
+    quoteId: generateId('quote'),
     code: '',
     clientName: '',
     clientPhone: '',

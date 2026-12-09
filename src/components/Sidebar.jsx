@@ -8,6 +8,7 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { useDialogA11y } from './useDialogA11y';
 
 const NAV_ITEMS = [
   { id: 'dashboard', label: 'Inicio', subtitle: 'KPIs y entregas', icon: LayoutDashboard },
@@ -165,16 +166,32 @@ export default function Sidebar() {
 
       {/* Mobile Drawer */}
       {mobileMenuOpen && (
-        <div className="fixed inset-0 z-50 flex lg:hidden">
-          <div
-            className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs"
-            onClick={() => setMobileMenuOpen(false)}
-          />
-          <div className="relative z-10 w-72 max-w-[85vw] shadow-2xl">
-            {sidebarContent}
-          </div>
-        </div>
+        <MobileDrawer onClose={() => setMobileMenuOpen(false)}>
+          {sidebarContent}
+        </MobileDrawer>
       )}
     </>
+  );
+}
+
+function MobileDrawer({ onClose, children }) {
+  const dialogRef = useDialogA11y(onClose);
+  return (
+    <div className="fixed inset-0 z-50 flex lg:hidden">
+      <div
+        className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs"
+        onClick={onClose}
+      />
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Menú de navegación"
+        tabIndex={-1}
+        className="relative z-10 w-72 max-w-[85vw] shadow-2xl"
+      >
+        {children}
+      </div>
+    </div>
   );
 }

@@ -10,7 +10,9 @@ import {
   TrendingUp,
   Wallet,
 } from 'lucide-react';
+import MoneyByCurrency from '../components/MoneyByCurrency';
 import { useApp } from '../context/AppContext';
+import { projectBalance } from '../utils/ledger';
 import {
   formatMoney,
   formatShortDate,
@@ -40,8 +42,10 @@ export default function DashboardPage() {
   const kpiCards = [
     {
       label: 'Total cotizado del mes',
-      value: formatMoney(kpis.totalQuotedThisMonth, workshop.currency),
-      helper: 'Propuestas emitidas este mes',
+      value: (
+        <MoneyByCurrency amounts={kpis.totalQuotedThisMonthByCurrency} fallbackCurrency={workshop.currency} />
+      ),
+      helper: 'Propuestas emitidas este mes (por moneda)',
       icon: TrendingUp,
       iconBg: 'bg-slate-900 text-amber-400',
     },
@@ -54,8 +58,10 @@ export default function DashboardPage() {
     },
     {
       label: 'Saldo por cobrar',
-      value: formatMoney(kpis.pendingBalance, workshop.currency),
-      helper: 'Pendiente tras adelantos',
+      value: (
+        <MoneyByCurrency amounts={kpis.pendingBalanceByCurrency} fallbackCurrency={workshop.currency} />
+      ),
+      helper: 'Pendiente tras adelantos (por moneda)',
       icon: Wallet,
       iconBg: 'bg-emerald-100 text-emerald-700',
     },
@@ -229,11 +235,7 @@ export default function DashboardPage() {
                 project.deliveryDate,
                 project.status
               );
-              const paid = (project.payments || []).reduce(
-                (sum, p) => sum + (Number(p.amount) || 0),
-                0
-              );
-              const balance = Math.max(0, project.totalPrice - paid);
+              const { remaining: balance } = projectBalance(project);
 
               const badgeStyle =
                 urgency.tone === 'red'

@@ -12,11 +12,13 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { generateBlueprintGuidePdf } from '../utils/pdfGenerators';
+import { useDialogA11y } from './useDialogA11y';
 
 export default function BlueprintDetailModal({ blueprint, onClose }) {
   const { workshop, loadBlueprintIntoQuoter, addToast } = useApp();
   const [downloading, setDownloading] = useState(false);
   const [imgError, setImgError] = useState(false);
+  const dialogRef = useDialogA11y(onClose);
 
   if (!blueprint) return null;
 
@@ -36,12 +38,14 @@ export default function BlueprintDetailModal({ blueprint, onClose }) {
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/65 p-3 backdrop-blur-xs sm:p-6"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="blueprint-modal-title"
       onClick={onClose}
     >
       <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="blueprint-modal-title"
+        tabIndex={-1}
         className="animate-modal-in flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
@@ -171,7 +175,12 @@ export default function BlueprintDetailModal({ blueprint, onClose }) {
               </span>
             </div>
 
-            <div className="overflow-x-auto rounded-xl border border-slate-200">
+            <div
+              tabIndex={0}
+              role="region"
+              aria-label="Tabla de despiece de piezas"
+              className="overflow-x-auto rounded-xl border border-slate-200"
+            >
               <table className="w-full min-w-[640px] border-collapse text-left text-xs sm:text-sm">
                 <thead>
                   <tr className="bg-[#0F172A] text-white">
